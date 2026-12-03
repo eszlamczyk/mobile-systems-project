@@ -22,6 +22,9 @@ import java.nio.FloatBuffer
 // Called on the DSP thread after each plot frame is published (~ 30 times per sec)
 fun interface PlotListener { fun onPlotFrame() }
 
+// Called on the DSP thread when the target note has been held in tune, once per streak
+fun interface TunedListener { fun onTuned(midi: Int) }
+
 class TunerEngine(context: Context) : AutoCloseable {
     @Volatile var latest = Snapshot.EMPTY
         private set
@@ -49,6 +52,7 @@ class TunerEngine(context: Context) : AutoCloseable {
     val plot = TripleBuffer(SpectrumGrid.POINTS)
 
     @Volatile var plotListener: PlotListener? = null
+    @Volatile var tunedListener: TunedListener? = null
     @Volatile var ghost: FloatArray? = null
         private set
 
@@ -95,7 +99,9 @@ class TunerEngine(context: Context) : AutoCloseable {
 
     private fun loop(record: AudioRecord, coreError: String?) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-        val stabilizer = PitchStabilizer(SAMPLE_RATE_HZ.toDouble() / config.hopSize.toDouble())
+        val hopsPerSecond = SAMPLE_RATE_HZ.toDouble() / config.hopSize.toDouble()
+        val stabilizer = PitchStabilizer(hopsPerSecond)
+        val detector = InTuneDetector(hopsPerSecond)
         var stabilizedTarget = targetMidi
         var noiseError: String? = null
         var hops = 0L
@@ -135,9 +141,11 @@ class TunerEngine(context: Context) : AutoCloseable {
             val target = targetMidi
             if (target != stabilizedTarget) {
                 stabilizer.reset()
+                detector.reset()
                 stabilizedTarget = target
             }
             val reading = stabilizer.update(result?.pitchHz ?: 0f, result?.cents ?: 0f)
+            if (detector.update(reading)) tunedListener?.onTuned(target)
             latest = Snapshot(result, reading, hops, dropped, coreError, noiseError)
             if (t != null && result != null) publishPlot(result)
             if (runDone) learnRequested = false

@@ -28,7 +28,7 @@ struct TunerScreen: View {
             TargetSelector(presets: model.presets, preset: $model.preset)
 
             if let preset = model.preset {
-                StringButtons(notes: preset.notes, selected: $model.stringIndex)
+                StringButtons(notes: preset.notes, selected: $model.stringIndex, tuned: model.tunedStrings)
             } else {
                 NotePicker(midi: $model.singleNote)
             }
@@ -73,25 +73,30 @@ struct TunerScreen: View {
             let calibrating = model.isCalibrating
             let error = model.latest.noiseError
             VStack(spacing: 6) {
-                Button {
-                    model.calibrate()
-                } label: {
-                    HStack(spacing: 8) {
-                        if calibrating {
-                            ProgressView()
-                            Text("Calibrating… stay quiet")
-                        } else {
-                            Image(systemName: "waveform.badge.minus")
-                            Text("Calibrate noise")
+                HStack(spacing: 8) {
+                    Button {
+                        model.calibrate()
+                    } label: {
+                        HStack(spacing: 8) {
+                            if calibrating {
+                                ProgressView()
+                                Text("Calibrating… stay quiet")
+                            } else {
+                                Image(systemName: "waveform.badge.minus")
+                                Text("Calibrate noise")
+                            }
                         }
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 12))
                     }
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 12))
+                    .buttonStyle(.plain)
+                    .disabled(!model.micGranted || calibrating)
+
+                    resetTunedButton
                 }
-                .buttonStyle(.plain)
-                .disabled(!model.micGranted || calibrating)
+                .fixedSize(horizontal: false, vertical: true)
 
                 if let error, !calibrating {
                     Text("Calibration failed: \(error)")
@@ -100,6 +105,21 @@ struct TunerScreen: View {
                 }
             }
         }
+    }
+
+    private var resetTunedButton: some View {
+        Button {
+            model.resetTuned()
+        } label: {
+            Image(systemName: "arrow.counterclockwise")
+                .font(.headline)
+                .frame(maxHeight: .infinity)
+                .padding(.horizontal, 18)
+                .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .disabled(model.tunedStrings.isEmpty)
+        .accessibilityLabel("Reset tuned strings")
     }
 
     @ViewBuilder

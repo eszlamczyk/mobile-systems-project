@@ -11,9 +11,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -25,16 +27,18 @@ fun NoteChip(
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isTuned: Boolean = false,
 ) {
-    val background = if (isSelected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+    val background = when {
+        isTuned && isSelected -> tuningColor(0f)
+        isTuned -> Color.hsv(hue = 118.8f, saturation = 0.75f, value = 0.5f)
+        isSelected -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
     }
-    val foreground = if (isSelected) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurface
+    val foreground = when {
+        isTuned -> Color.White
+        isSelected -> MaterialTheme.colorScheme.onPrimary
+        else -> MaterialTheme.colorScheme.onSurface
     }
 
     Box(
@@ -42,7 +46,10 @@ fun NoteChip(
             .clip(RoundedCornerShape(10.dp))
             .background(background)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { selected = isSelected }
+            .semantics {
+                selected = isSelected
+                if (isTuned) stateDescription = "Tuned"
+            }
             .defaultMinSize(minHeight = 44.dp),
         contentAlignment = Alignment.Center,
     ) {
