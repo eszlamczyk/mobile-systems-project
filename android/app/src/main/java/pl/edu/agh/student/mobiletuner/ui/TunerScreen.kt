@@ -43,9 +43,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
+import pl.edu.agh.student.mobiletuner.MicPermission
 import pl.edu.agh.student.mobiletuner.TunerViewModel
 import pl.edu.agh.student.mobiletuner.audio.Snapshot
 import pl.edu.agh.student.mobiletuner.ui.theme.SpectrumPlot
+
+private const val UI_POLL_PERIOD_MS = 1_000L / 30
 
 @Composable
 fun TunerScreen(
@@ -59,7 +62,7 @@ fun TunerScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (!vm.micGranted) {
+        if (vm.mic != MicPermission.Granted) {
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
@@ -69,7 +72,7 @@ fun TunerScreen(
         onPauseOrDispose {}
     }
 
-    if (vm.micGranted) {
+    if (vm.mic == MicPermission.Granted) {
         LifecycleStartEffect(vm.engine) {
             vm.start()
             onStopOrDispose {
@@ -85,7 +88,7 @@ fun TunerScreen(
         while (true) {
             snap = vm.engine.latest
             calibrating = vm.engine.isLearningNoise
-            delay(33L)
+            delay(UI_POLL_PERIOD_MS)
         }
     }
 
@@ -126,7 +129,7 @@ fun TunerScreen(
                 isLive = snap.reading?.isLive ?: false,
             )
 
-            StatusLine(micDenied = vm.micDenied, snap = snap)
+            StatusLine(mic = vm.mic, snap = snap)
 
             // Outside snapshot polling: the engine pushes frames to the plot itself.
             SpectrumPlot(
@@ -137,7 +140,7 @@ fun TunerScreen(
             )
 
             CalibrateButton(
-                enabled = vm.micGranted && !calibrating,
+                enabled = vm.mic == MicPermission.Granted && !calibrating,
                 calibrating = calibrating,
                 noiseError = snap.noiseError,
                 onClick = vm::calibrate,
@@ -170,9 +173,9 @@ fun TunerScreen(
 }
 
 @Composable
-private fun StatusLine(micDenied: Boolean, snap: Snapshot) {
+private fun StatusLine(mic: MicPermission, snap: Snapshot) {
     when {
-        micDenied -> Text(
+        mic == MicPermission.Denied -> Text(
             text = "Microphone permission denied",
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.bodyMedium,

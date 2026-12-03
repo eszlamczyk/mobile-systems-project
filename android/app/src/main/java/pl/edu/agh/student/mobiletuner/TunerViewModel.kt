@@ -41,13 +41,9 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
-    var micGranted by mutableStateOf(
-        ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
+    var mic by mutableStateOf(
+        if (hasMicPermission()) MicPermission.Granted else MicPermission.Unknown
     )
-        private set
-
-    var micDenied by mutableStateOf(false)
         private set
 
     /** Short message shown at the bottom of the screen for 3 s. */
@@ -77,20 +73,16 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onPermissionResult(granted: Boolean) {
-        micGranted = granted
-        micDenied = !granted
+        mic = if (granted) MicPermission.Granted else MicPermission.Denied
     }
 
     fun refreshPermission() {
-        val granted = ContextCompat.checkSelfPermission(
-            getApplication(),
-            Manifest.permission.RECORD_AUDIO,
-        ) == PackageManager.PERMISSION_GRANTED
-        if (granted) {
-            micGranted = true
-            micDenied = false
-        }
+        if (hasMicPermission()) mic = MicPermission.Granted
     }
+
+    private fun hasMicPermission(): Boolean =
+        ContextCompat.checkSelfPermission(getApplication(), Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
 
     fun showToast(message: String) {
         toast = message
@@ -104,7 +96,7 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
     /** No-op without microphone permission. */
     @SuppressLint("MissingPermission")
     fun start() {
-        if (!micGranted) return
+        if (mic != MicPermission.Granted) return
         engine.start()
     }
 
