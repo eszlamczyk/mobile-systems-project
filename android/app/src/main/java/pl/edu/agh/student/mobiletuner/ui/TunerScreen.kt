@@ -12,9 +12,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -34,9 +38,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -113,6 +121,7 @@ fun TunerScreen(
                 StringButtons(
                     notes = currentPreset.notes,
                     selected = vm.stringIndex,
+                    tuned = vm.tunedStrings,
                     onSelect = vm::selectString,
                 )
             } else {
@@ -144,7 +153,12 @@ fun TunerScreen(
                 calibrating = calibrating,
                 noiseError = snap.noiseError,
                 onClick = vm::calibrate,
-            )
+            ) {
+                ResetTunedButton(
+                    enabled = vm.tunedStrings.isNotEmpty(),
+                    onClick = vm::resetTuned,
+                )
+            }
         }
 
         AnimatedVisibility(
@@ -194,6 +208,7 @@ private fun CalibrateButton(
     calibrating: Boolean,
     noiseError: String?,
     onClick: () -> Unit,
+    trailing: @Composable () -> Unit = {},
 ) {
     val contentColor = MaterialTheme.colorScheme.onSurface
 
@@ -205,35 +220,43 @@ private fun CalibrateButton(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .alpha(if (enabled || calibrating) 1f else 0.45f)
-                .padding(vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (calibrating) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = contentColor,
-                )
-                Text(
-                    text = "Calibrating… stay quiet",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = contentColor,
-                )
-            } else {
-                WaveformMinusIcon(color = contentColor)
-                Text(
-                    text = "Calibrate noise",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = contentColor,
-                )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                    .alpha(if (enabled || calibrating) 1f else 0.45f)
+                    .padding(vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (calibrating) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = contentColor,
+                    )
+                    Text(
+                        text = "Calibrating… stay quiet",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = contentColor,
+                    )
+                } else {
+                    WaveformMinusIcon(color = contentColor)
+                    Text(
+                        text = "Calibrate noise",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = contentColor,
+                    )
+                }
             }
+            trailing()
         }
 
         if (noiseError != null && !calibrating) {
@@ -243,6 +266,45 @@ private fun CalibrateButton(
                 color = MaterialTheme.colorScheme.error,
             )
         }
+    }
+}
+
+@Composable
+private fun ResetTunedButton(enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.45f)
+            .semantics { contentDescription = "Reset tuned strings" },
+        contentAlignment = Alignment.Center,
+    ) {
+        ResetIcon(color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun ResetIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.size(20.dp)) {
+        val stroke = 1.8.dp.toPx()
+        val radius = size.minDimension * 0.36f
+        drawArc(
+            color = color,
+            startAngle = -45f,
+            sweepAngle = 270f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius, center.y - radius),
+            size = Size(radius * 2, radius * 2),
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+        )
+        // Arrowhead at the arc's start, pointing along counter-clockwise travel.
+        val tip = center + Offset(radius * 0.7071f, -radius * 0.7071f)
+        val head = size.minDimension * 0.22f
+        drawLine(color, tip, tip + Offset(0f, head), stroke, StrokeCap.Round)
+        drawLine(color, tip, tip + Offset(head, 0f), stroke, StrokeCap.Round)
     }
 }
 

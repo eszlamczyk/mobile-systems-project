@@ -15,7 +15,11 @@ final class TunerModel {
     let presets: [Preset]
     /// nil means single-note mode.
     var preset: Preset? {
-        didSet { stringIndex = 0; applyTarget() }
+        didSet {
+            if preset != oldValue { tunedStrings = [] }
+            stringIndex = 0
+            applyTarget()
+        }
     }
     var stringIndex = 0 {
         didSet { applyTarget() }
@@ -23,6 +27,8 @@ final class TunerModel {
     var singleNote: Int32 = 69 {
         didSet { applyTarget() }
     }
+    /// String indices of the active preset held in tune long enough. Cleared only by reset or a preset change.
+    private(set) var tunedStrings: Set<Int> = []
     var targetMidi: Int32 {
         if let preset, preset.notes.indices.contains(stringIndex) {
             return preset.notes[stringIndex]
@@ -44,7 +50,14 @@ final class TunerModel {
         engine.onCalibrationLost = { [weak self] in
             self?.showToast("Audio device changed, calibrate again")
         }
+        engine.onTuned = { [weak self] midi in
+            self?.markTuned(midi)
+        }
         applyTarget()
+    }
+
+    func resetTuned() {
+        tunedStrings = []
     }
 
     func showToast(_ message: String) {
@@ -78,6 +91,12 @@ final class TunerModel {
     /// Records ~1 s of room noise so spectral subtraction can remove it from the plot.
     func calibrate() {
         engine.requestNoiseLearning()
+    }
+
+    private func markTuned(_ midi: Int32) {
+        if preset != nil, midi == targetMidi {
+            tunedStrings.insert(stringIndex)
+        }
     }
 
     private func applyTarget() {

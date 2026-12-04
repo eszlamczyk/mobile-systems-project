@@ -38,6 +38,8 @@ nonisolated final class TunerEngine: @unchecked Sendable {
     @MainActor private(set) var grid: SpectrumGrid?
     
     @MainActor var onCalibrationLost: (@MainActor () -> Void)?
+    /// The target note has been held in tune, once per streak.
+    @MainActor var onTuned: (@MainActor (Int32) -> Void)?
     
     @MainActor func latestPlot() -> UnsafeBufferPointer<Float> { plot.latest() }
     
@@ -134,9 +136,11 @@ nonisolated final class TunerEngine: @unchecked Sendable {
         }
         
         let error = coreError
-        let stabilizer = PitchStabilizer(hopsPerSecond: format.sampleRate / Double(hop))
+        let hopsPerSecond = format.sampleRate / Double(hop)
+        let stabilizer = PitchStabilizer(hopsPerSecond: hopsPerSecond)
+        let detector = InTuneDetector(hopsPerSecond: hopsPerSecond)
         let thread = Thread { [self, tuner] in
-            dspLoop(tuner: tuner, hop: hop, grid: grid, stabilizer: stabilizer, coreError: error)
+            dspLoop(tuner: tuner, hop: hop, grid: grid, stabilizer: stabilizer, detector: detector, coreError: error)
             finished.signal()
         }
         thread.name = "dsp"
@@ -145,7 +149,7 @@ nonisolated final class TunerEngine: @unchecked Sendable {
         dspThread = thread
     }
     
-    private func dspLoop(tuner: Tuner?, hop: Int, grid: SpectrumGrid, stabilizer: PitchStabilizer, coreError: String?) {
+    private func dspLoop(tuner: Tuner?, hop: Int, grid: SpectrumGrid, stabilizer: PitchStabilizer, detector: InTuneDetector, coreError: String?) {
         let hopBytes = hop * 4
         var pcm = Data(count: hopBytes)
         var noise = Data(count: Self.noiseHops * hopBytes)
@@ -159,8 +163,6 @@ nonisolated final class TunerEngine: @unchecked Sendable {
             wake.wait()
             while ring.availbale >= hop {
                 pcm.withUnsafeMutableBytes { ring.read(into: $0, count: hop)}
-                hops += 1
-                
                 var runDone = false
                 if learnRequested.load(ordering: .acquiring) {
                     if noiseOffset == 0 {
@@ -190,9 +192,15 @@ nonisolated final class TunerEngine: @unchecked Sendable {
                 let target = targetMidi.load(ordering: .relaxed)
                 if target != stabilizedTarget {
                     stabilizer.reset()
+                    detector.reset()
                     stabilizedTarget = target
                 }
                 let reading = stabilizer.update(pitchHz: result?.pitchHz ?? 0, cents: result?.cents ?? 0)
+                if detector.update(reading) {
+                    DispatchQueue.main.async { [self] in
+                        onTuned?(target)
+                    }
+                }
                 published.store(Snapshot(result: result, reading: reading, hops: hops, dropped: dropped, coreError: coreError, noiseError: noiseError), ordering: .releasing)
                 
                 if let tuner, let result {

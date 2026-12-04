@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import pl.edu.agh.student.mobiletuner.audio.TunedListener
 import pl.edu.agh.student.mobiletuner.audio.TunerEngine
 
 class TunerViewModel(app: Application) : AndroidViewModel(app) {
@@ -29,6 +30,10 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     var singleNote by mutableIntStateOf(69)
+        private set
+
+    /** String indices of the active preset held in tune long enough. Cleared only by reset or a preset change. */
+    var tunedStrings by mutableStateOf(emptySet<Int>())
         private set
 
     val targetMidi: Int
@@ -53,10 +58,14 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
     private var toastJob: Job? = null
 
     init {
+        engine.tunedListener = TunedListener { midi ->
+            viewModelScope.launch { markTuned(midi) }
+        }
         applyTarget()
     }
 
     fun selectPreset(newPreset: TuningPreset?) {
+        if (newPreset != preset) tunedStrings = emptySet()
         preset = newPreset
         stringIndex = 0
         applyTarget()
@@ -65,6 +74,10 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
     fun selectString(index: Int) {
         stringIndex = index
         applyTarget()
+    }
+
+    fun resetTuned() {
+        tunedStrings = emptySet()
     }
 
     fun selectSingleNote(midi: Int) {
@@ -107,6 +120,10 @@ class TunerViewModel(app: Application) : AndroidViewModel(app) {
     /** Records ~1 s of room noise so spectral subtraction can remove it from the plot. */
     fun calibrate() {
         engine.requestNoiseLearning()
+    }
+
+    private fun markTuned(midi: Int) {
+        if (preset != null && midi == targetMidi) tunedStrings = tunedStrings + stringIndex
     }
 
     private fun applyTarget() {

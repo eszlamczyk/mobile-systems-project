@@ -19,6 +19,7 @@ import pl.edu.agh.student.mobiletuner.ui.theme.MobileTunerTheme
 fun StringButtons(
     notes: List<Int>,
     selected: Int,
+    tuned: Set<Int>,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -30,6 +31,7 @@ fun StringButtons(
             NoteChip(
                 label = Note.name(midi),
                 isSelected = index == selected,
+                isTuned = index in tuned,
                 onClick = { onSelect(index) },
                 modifier = Modifier
                     .weight(1f)
@@ -48,6 +50,7 @@ private fun StringButtonsPreview() {
         StringButtons(
             notes = Preset.halfStepDown.tuning.notes,
             selected = 0,
+            tuned = setOf(0, 2),
             onSelect = {},
             modifier = Modifier.padding(16.dp),
         )
