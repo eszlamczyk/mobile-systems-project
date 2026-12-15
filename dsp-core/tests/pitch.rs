@@ -1,4 +1,4 @@
-//! End-to-end pitch detection on synthesized input.
+//! End-to-end pitch detection on synthesized input and guitar recordings.
 
 #![allow(
     clippy::cast_precision_loss,
@@ -7,6 +7,8 @@
 )]
 
 use std::f64::consts::TAU;
+use std::fs;
+use std::path::Path;
 
 use dsp_core::{Tuner, TunerConfig, TunerError, TunerResult};
 
@@ -62,6 +64,57 @@ fn every_semitone_e2_to_e4_is_within_one_cent() -> Result<(), TunerError> {
             let result = tuner.process(&sine_hop(0, 8192, rate, hz, false))?;
             assert_pitch(&result, hz);
             assert_eq!(result.nearest_midi, midi);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn recorded_standard_strings_match_targets() -> Result<(), Box<dyn std::error::Error>> {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let manifest = fs::read_to_string(data.join("manifest.csv"))?;
+    let rows = manifest.lines().skip(1);
+    assert_eq!(rows.clone().count(), 6);
+
+    for row in rows {
+        let (file, expected) = row.split_once(',').ok_or("missing fixture expectations")?;
+        let (midi, cents) = expected.split_once(',').ok_or("missing expected cents")?;
+        let midi: i32 = midi.parse()?;
+        let cents: f32 = cents.parse()?;
+        let wav = fs::read(data.join(file))?;
+
+        // The mono excerpts use a 44-byte PCM header with no metadata chunks.
+        assert!(wav.len() >= 44, "{file}: missing WAV header");
+        assert_eq!(&wav[..4], b"RIFF", "{file}");
+        assert_eq!(&wav[8..16], b"WAVEfmt ", "{file}");
+        assert_eq!(&wav[20..24], &[1, 0, 1, 0], "{file}: expected mono PCM");
+        assert_eq!(&wav[24..28], &48_000_u32.to_le_bytes(), "{file}");
+        assert_eq!(&wav[34..40], b"\x10\0data", "{file}: expected 16-bit data");
+        let (samples, remainder) = wav[44..].as_chunks::<2>();
+        assert!(remainder.is_empty(), "{file}: partial PCM sample");
+
+        let cfg = config(48_000);
+        let frames = samples.chunks_exact(cfg.hop_size as usize);
+        assert!(frames.len() >= 5, "{file}: too short");
+        let tuner = Tuner::new(cfg)?;
+        tuner.set_target(midi)?;
+        for (index, frame) in frames.enumerate() {
+            let pcm = bytes(
+                frame
+                    .iter()
+                    .map(|&sample| f32::from(i16::from_le_bytes(sample)) / 32768.0),
+            );
+            let result = tuner.process(&pcm)?;
+            assert_eq!(
+                result.nearest_midi, midi,
+                "{file}, frame {index}: detected {} Hz",
+                result.pitch_hz
+            );
+            assert!(
+                (result.cents - cents).abs() <= 15.0,
+                "{file}, frame {index}: expected {cents} cents, reported {}",
+                result.cents
+            );
         }
     }
     Ok(())
